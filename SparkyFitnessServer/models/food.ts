@@ -1821,6 +1821,7 @@ export { sanitizeNumeric };
 export { sanitizeBoolean };
 export { searchFoods };
 export { createFood };
+export { createFoodWithClient };
 export { findFoodByBarcode };
 export { findVisibleFoodByName };
 export { findFoodByProviderExternalId };

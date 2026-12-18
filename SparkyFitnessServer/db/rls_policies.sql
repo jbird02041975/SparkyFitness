@@ -58,6 +58,7 @@ BEGIN
     'shoes',
     'plate_inventories',
     'action_tags',
+    'meal_share_links',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -763,6 +764,10 @@ SELECT create_owner_policy('plate_inventories');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
+-- Meal share links: owner-only. Opening a link is done by the server, which
+-- reads the one row whose code hash matches and copies its snapshot into the
+-- opener's own library under their own context.
+SELECT create_owner_policy('meal_share_links');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (
