@@ -16,6 +16,10 @@ import mealShareRepository, {
   type ShareFoodRow,
 } from '../models/mealShareRepository.js';
 import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
+import {
+  copySharedMealImages,
+  shareableMealImages,
+} from './mealShareImages.js';
 import { log } from '../config/logging.js';
 
 /** An error the routes answer with its own status and code. */
@@ -157,7 +161,8 @@ type MealRow = Record<string, unknown> & {
  * Builds what a link hands over: the meal, every meal it links (depth first,
  * so each linked meal is listed before the meals that use it) and the foods
  * they use. Everything is read under the owner's own context. Ids are replaced
- * by short references so the owner's ids never leave the server.
+ * by short references; the one place a meal id remains is the path of a photo
+ * uploaded to it, which is served to any signed-in person anyway.
  */
 export async function buildSnapshot(
   userId: string,
@@ -259,6 +264,7 @@ export async function buildSnapshot(
       serving_size: num(meal.serving_size) ?? 1,
       serving_unit: text(meal.serving_unit) ?? 'serving',
       total_servings: num(meal.total_servings) ?? 1,
+      images: shareableMealImages(meal.images, meal.id),
       items,
     });
     return mealRef;
@@ -481,6 +487,7 @@ export async function preview(
     serving_size: root.serving_size,
     serving_unit: root.serving_unit,
     total_servings: root.total_servings,
+    image: root.images[0] ?? null,
     items,
     foods_to_copy: snapshot.foods.filter((f) => !f.public_food_id).length,
     linked_meals: snapshot.meals.length - 1,
@@ -494,6 +501,19 @@ export async function redeem(
 ): Promise<MealShareRedeemResponse> {
   const { snapshot } = await openLink(userId, code);
   const created = await mealShareRepository.importSnapshot(userId, snapshot);
+  // Photos are copied after the copy is saved: files are not part of the
+  // transaction, and a photo that fails leaves the meal without it.
+  for (const meal of created.meals) {
+    if (meal.images.length === 0) continue;
+    try {
+      const images = await copySharedMealImages(meal.images, meal.id);
+      if (images.length > 0) {
+        await mealShareRepository.setMealImages(userId, meal.id, images);
+      }
+    } catch (error) {
+      log('warn', `[meal-share] Photos not added to meal ${meal.id}`, error);
+    }
+  }
   log(
     'info',
     `[meal-share] Copy added as meal ${created.id} (${snapshot.meals.length} meals, ${snapshot.foods.length} foods)`

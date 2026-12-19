@@ -69,6 +69,8 @@ export const mealSharePreviewResponseSchema = z.object({
   serving_size: z.number(),
   serving_unit: z.string(),
   total_servings: z.number(),
+  /** The meal's first photo, when it has one. */
+  image: z.string().nullable(),
   items: z.array(mealSharePreviewItemSchema),
   /** Foods the copy adds to the library (public foods are linked instead). */
   foods_to_copy: z.number().int(),

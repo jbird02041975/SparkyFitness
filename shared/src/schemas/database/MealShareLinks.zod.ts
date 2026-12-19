@@ -75,6 +75,12 @@ export const mealShareSnapshotMealSchema = z.object({
   serving_size: z.number().positive(),
   serving_unit: z.string(),
   total_servings: z.number().positive(),
+  /**
+   * The meal's photos: its own uploads (`/uploads/meals/<meal id>/<file>`),
+   * copied into the new meal's folder on redeem, and remote URLs. Links made
+   * before photos were shared have none.
+   */
+  images: z.array(z.string()).max(10).default([]),
   items: z.array(mealShareSnapshotItemSchema),
 });
 

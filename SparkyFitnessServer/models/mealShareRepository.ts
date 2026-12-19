@@ -223,7 +223,12 @@ async function reusablePublicFood(
 async function importSnapshot(
   userId: string,
   snapshot: MealShareSnapshot
-): Promise<{ id: string; name: string }> {
+): Promise<{
+  id: string;
+  name: string;
+  /** Every meal written, with the photos its snapshot carried. */
+  meals: Array<{ id: string; images: string[] }>;
+}> {
   const client = await getClient(userId, userId);
   try {
     await client.query('BEGIN');
@@ -267,6 +272,7 @@ async function importSnapshot(
     }
 
     const mealIds = new Map<string, string>();
+    const meals: Array<{ id: string; images: string[] }> = [];
     let root: { id: string; name: string } | null = null;
     for (const meal of snapshot.meals) {
       const foods: MealFoodInput[] = meal.items.map((item) => {
@@ -311,13 +317,14 @@ async function importSnapshot(
         client
       );
       mealIds.set(meal.ref, created.id as string);
+      meals.push({ id: created.id as string, images: meal.images });
       if (meal.ref === snapshot.root) {
         root = { id: created.id as string, name: created.name as string };
       }
     }
     if (!root) throw new Error('Share snapshot has no root meal');
     await client.query('COMMIT');
-    return root;
+    return { ...root, meals };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -326,8 +333,23 @@ async function importSnapshot(
   }
 }
 
+/** Sets a copied meal's photos once they are in its own folder. */
+async function setMealImages(
+  userId: string,
+  mealId: string,
+  images: string[]
+): Promise<void> {
+  await asUser(userId, async (client) => {
+    await client.query(
+      'UPDATE meals SET images = $1::jsonb, updated_at = now() WHERE id = $2 AND user_id = $3',
+      [JSON.stringify(images), mealId, userId]
+    );
+  });
+}
+
 export default {
   getFoodsWithVariants,
+  setMealImages,
   saveLink,
   getLinkExpiry,
   deleteLink,

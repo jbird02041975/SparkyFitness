@@ -8,6 +8,15 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -50,6 +59,9 @@ describe('meal share links', () => {
   const recipient = randomUUID();
   const publisher = randomUUID();
   const ids: Record<string, string> = {};
+  const uploadsDir = mkdtempSync(path.join(tmpdir(), 'meal-share-uploads-'));
+  const previousUploadsDir =
+    process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
 
   async function insertFood(
     userId: string,
@@ -168,12 +180,20 @@ describe('meal share links', () => {
       { food: ids.milk, variant: ids.milkVariant, quantity: 200, unit: 'ml' },
       { child: ids.topping, quantity: 1, unit: 'serving' },
     ]);
+    // Read when the upload helpers load, so set before importing the service.
+    process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = uploadsDir;
     vi.resetModules();
     pools = await import('../db/poolManager.js');
     service = await import('../services/mealShareService.js');
   });
 
   afterAll(async () => {
+    if (previousUploadsDir === undefined) {
+      delete process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+    } else {
+      process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = previousUploadsDir;
+    }
+    rmSync(uploadsDir, { recursive: true, force: true });
     if (!dbAvailable) return;
     await db.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
       [owner, recipient, publisher],
@@ -300,6 +320,54 @@ describe('meal share links', () => {
     await expect(
       service.createLink(recipient, ids.topping, 14)
     ).rejects.toMatchObject({ status: 404, code: 'MEAL_NOT_FOUND' });
+  });
+
+  it('gives the copy its own photos and leaves out other folders', async () => {
+    if (!dbAvailable) return;
+    const meal = await insertMeal(owner, 'Pictured', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 50, unit: 'g' },
+    ]);
+    const someoneElses = randomUUID();
+    mkdirSync(path.join(uploadsDir, 'meals', meal), { recursive: true });
+    writeFileSync(path.join(uploadsDir, 'meals', meal, 'dish.jpg'), 'jpeg');
+    await db.query('UPDATE meals SET images = $1::jsonb WHERE id = $2', [
+      JSON.stringify([
+        `/uploads/meals/${meal}/dish.jpg`,
+        `/uploads/meals/${meal}/gone.jpg`,
+        `/uploads/meals/${someoneElses}/other.jpg`,
+        `/uploads/meals/${meal}/../../check-in/x.jpg`,
+      ]),
+      meal,
+    ]);
+
+    const { code } = await service.createLink(owner, meal, 14);
+    const preview = await service.preview(recipient, code);
+    expect(preview.image).toBe(`/uploads/meals/${meal}/dish.jpg`);
+
+    const result = await service.redeem(recipient, code);
+    const copy = (
+      await db.query('SELECT images FROM meals WHERE id = $1', [result.meal_id])
+    ).rows[0];
+    // Only the photo that exists in the meal's own folder, now in the copy's.
+    expect(copy.images).toEqual([`/uploads/meals/${result.meal_id}/dish.jpg`]);
+    expect(
+      readFileSync(
+        path.join(uploadsDir, 'meals', result.meal_id, 'dish.jpg'),
+        'utf8'
+      )
+    ).toBe('jpeg');
+
+    // The sender deleting their photo leaves the copy's.
+    rmSync(path.join(uploadsDir, 'meals', meal), {
+      recursive: true,
+      force: true,
+    });
+    expect(
+      readFileSync(
+        path.join(uploadsDir, 'meals', result.meal_id, 'dish.jpg'),
+        'utf8'
+      )
+    ).toBe('jpeg');
   });
 
   it('removes the link with its meal', async () => {

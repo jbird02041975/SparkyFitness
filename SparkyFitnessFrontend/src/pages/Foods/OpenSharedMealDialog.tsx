@@ -13,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/hooks/use-toast';
+import { resolveFoodImageSrc } from '@/utils/foodImages';
 import {
   mealShareErrorText,
   useMealSharePreview,
@@ -46,6 +47,7 @@ const OpenSharedMealDialog = ({
   const redeem = useRedeemMealShare();
   const [failure, setFailure] = useState<string | null>(null);
   const shared = preview.data;
+  const sharedImage = resolveFoodImageSrc(shared?.image);
 
   const add = () => {
     if (!code || !shared) return;
@@ -113,18 +115,32 @@ const OpenSharedMealDialog = ({
               className="space-y-2 rounded-md border p-3"
               data-testid="shared-meal-preview"
             >
-              <div>
-                <p className="font-semibold">{shared.name}</p>
-                {shared.description && (
-                  <p className="text-sm text-muted-foreground">
-                    {shared.description}
-                  </p>
+              <div className="flex items-start gap-3">
+                {sharedImage && (
+                  <img
+                    src={sharedImage}
+                    alt=""
+                    aria-hidden="true"
+                    className="h-16 w-16 flex-shrink-0 rounded-md object-cover"
+                    data-testid="shared-meal-image"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
                 )}
-                <p className="text-sm text-muted-foreground">
-                  {t('mealShare.open.servings', 'Makes {{count}} servings', {
-                    count: shared.total_servings,
-                  })}
-                </p>
+                <div>
+                  <p className="font-semibold">{shared.name}</p>
+                  {shared.description && (
+                    <p className="text-sm text-muted-foreground">
+                      {shared.description}
+                    </p>
+                  )}
+                  <p className="text-sm text-muted-foreground">
+                    {t('mealShare.open.servings', 'Makes {{count}} servings', {
+                      count: shared.total_servings,
+                    })}
+                  </p>
+                </div>
               </div>
               <ul className="space-y-1 text-sm">
                 {shared.items.map((item, index) => (

@@ -45,6 +45,7 @@ const preview = {
   serving_size: 1,
   serving_unit: 'serving',
   total_servings: 2,
+  image: '/uploads/meals/m1/dish.jpg' as string | null,
   items: [
     {
       kind: 'food' as const,
@@ -175,6 +176,10 @@ describe('OpenSharedMealDialog', () => {
       'Oats (Brand)'
     );
     expect(screen.getByText(/300 kcal/)).toBeInTheDocument();
+    expect(screen.getByTestId('shared-meal-image')).toHaveAttribute(
+      'src',
+      '/uploads/meals/m1/dish.jpg'
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Add to my meals' }));
     await waitFor(() => expect(onAdded).toHaveBeenCalledWith('new-meal'));
     expect(api.redeemMealShare).toHaveBeenCalledWith(CODE);
