@@ -56,7 +56,7 @@ async function getFoodsWithVariants(
   return asUser(userId, async (client) => {
     const foods = await client.query(
       `SELECT id, user_id, name, brand, barcode, notes, is_custom, shared_with_public,
-              provider_type, provider_external_id, fruit_veg_legume_percent
+              provider_type, provider_external_id
          FROM foods WHERE id = ANY($1::uuid[])`,
       [foodIds]
     );
@@ -168,7 +168,6 @@ const VARIANT_COLUMNS = [
   'water_ml',
   'alcohol_g',
   'abv_percent',
-  'added_sugars',
   'glycemic_index',
   'custom_nutrients',
   'source',
@@ -247,7 +246,6 @@ async function importSnapshot(
         is_custom: food.is_custom,
         provider_type: food.provider_type,
         provider_external_id: food.provider_external_id,
-        fruit_veg_legume_percent: food.fruit_veg_legume_percent,
         shared_with_public: false,
         images: [],
         ...main,

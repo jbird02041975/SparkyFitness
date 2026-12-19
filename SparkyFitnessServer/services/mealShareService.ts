@@ -75,7 +75,6 @@ const ITEM_VALUE_COLUMNS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
-  'added_sugars',
   'glycemic_index',
   'custom_nutrients',
 ] as const;
