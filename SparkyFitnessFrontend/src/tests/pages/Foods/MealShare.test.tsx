@@ -109,10 +109,11 @@ describe('share links', () => {
 });
 
 describe('ShareMealCopyDialog', () => {
-  it('makes a link and shows it once', async () => {
+  it('makes a link and shows it', async () => {
     api.getMealShareStatus.mockResolvedValue({
       active: false,
       expires_at: null,
+      code: null,
     });
     api.createMealShare.mockResolvedValue({
       code: CODE,
@@ -134,10 +135,50 @@ describe('ShareMealCopyDialog', () => {
     expect(api.createMealShare).toHaveBeenCalledWith(MEAL.id);
   });
 
+  it('shows the live link again for copying', async () => {
+    api.getMealShareStatus.mockResolvedValue({
+      active: true,
+      expires_at: '2027-01-01T00:00:00.000Z',
+      code: CODE,
+    });
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <ShareMealCopyDialog meal={MEAL} onOpenChange={jest.fn()} />
+      </Wrapper>
+    );
+    expect(
+      await screen.findByDisplayValue(
+        `${window.location.origin}/foods/shared-meal#${CODE}`
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Making a new link stops this one/)
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('meal-share-hidden')).not.toBeInTheDocument();
+  });
+
+  it('says when a live link cannot be shown again', async () => {
+    api.getMealShareStatus.mockResolvedValue({
+      active: true,
+      expires_at: '2027-01-01T00:00:00.000Z',
+      code: null,
+    });
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <ShareMealCopyDialog meal={MEAL} onOpenChange={jest.fn()} />
+      </Wrapper>
+    );
+    expect(await screen.findByTestId('meal-share-hidden')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
   it('stops a live link', async () => {
     api.getMealShareStatus.mockResolvedValue({
       active: true,
       expires_at: '2027-01-01T00:00:00.000Z',
+      code: CODE,
     });
     api.revokeMealShare.mockResolvedValue(undefined);
     const Wrapper = wrapper();

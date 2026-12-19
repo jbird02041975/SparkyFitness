@@ -80,36 +80,68 @@ async function getFoodsWithVariants(
 }
 
 /** Saves the meal's link, replacing any earlier one (one live link per meal). */
+/** The code as stored: AES-256-GCM with the server's API encryption key. */
+export interface EncryptedShareCode {
+  encryptedText: string | null;
+  iv: string | null;
+  tag: string | null;
+}
+
 async function saveLink(
   userId: string,
   mealId: string,
   codeHash: string,
+  code: EncryptedShareCode,
   snapshot: MealShareSnapshot,
   expiresAt: Date
 ): Promise<void> {
   await asUser(userId, (client) =>
     client.query(
-      `INSERT INTO meal_share_links (meal_id, user_id, code_hash, snapshot, expires_at)
-       VALUES ($1, $2, $3, $4::jsonb, $5)
+      `INSERT INTO meal_share_links
+         (meal_id, user_id, code_hash, encrypted_code, code_iv, code_tag, snapshot, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
        ON CONFLICT (meal_id) DO UPDATE
-         SET code_hash = EXCLUDED.code_hash, snapshot = EXCLUDED.snapshot,
+         SET code_hash = EXCLUDED.code_hash,
+             encrypted_code = EXCLUDED.encrypted_code,
+             code_iv = EXCLUDED.code_iv, code_tag = EXCLUDED.code_tag,
+             snapshot = EXCLUDED.snapshot,
              expires_at = EXCLUDED.expires_at, created_at = NOW()`,
-      [mealId, userId, codeHash, JSON.stringify(snapshot), expiresAt]
+      [
+        mealId,
+        userId,
+        codeHash,
+        code.encryptedText,
+        code.iv,
+        code.tag,
+        JSON.stringify(snapshot),
+        expiresAt,
+      ]
     )
   );
 }
 
-async function getLinkExpiry(
+/** The meal's live link, read as its owner (RLS), or null. */
+async function getLiveLink(
   userId: string,
   mealId: string
-): Promise<Date | null> {
+): Promise<{ expires_at: Date; code: EncryptedShareCode } | null> {
   return asUser(userId, async (client) => {
     const { rows } = await client.query(
-      `SELECT expires_at FROM meal_share_links
+      `SELECT expires_at, encrypted_code, code_iv, code_tag
+         FROM meal_share_links
         WHERE meal_id = $1 AND expires_at > NOW()`,
       [mealId]
     );
-    return rows[0] ? (rows[0].expires_at as Date) : null;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      expires_at: row.expires_at as Date,
+      code: {
+        encryptedText: row.encrypted_code,
+        iv: row.code_iv,
+        tag: row.code_tag,
+      },
+    };
   });
 }
 
@@ -351,7 +383,7 @@ export default {
   getFoodsWithVariants,
   setMealImages,
   saveLink,
-  getLinkExpiry,
+  getLiveLink,
   deleteLink,
   findLiveLinkByHash,
   importSnapshot,

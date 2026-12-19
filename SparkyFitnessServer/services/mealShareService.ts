@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  mealShareCodeSchema,
   mealShareSnapshotSchema,
   type MealShareLinkResponse,
   type MealSharePreviewItem,
@@ -13,6 +14,7 @@ import {
 } from '@workspace/shared';
 import mealRepository from '../models/mealRepository.js';
 import mealShareRepository, {
+  type EncryptedShareCode,
   type ShareFoodRow,
 } from '../models/mealShareRepository.js';
 import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
@@ -21,6 +23,7 @@ import {
   shareableMealImages,
 } from './mealShareImages.js';
 import { log } from '../config/logging.js';
+import { decrypt, encrypt, ENCRYPTION_KEY } from '../security/encryption.js';
 
 /** An error the routes answer with its own status and code. */
 export class MealShareError extends Error {
@@ -366,6 +369,7 @@ export async function createLink(
     userId,
     mealId,
     hashShareCode(code),
+    await encrypt(code, ENCRYPTION_KEY),
     snapshot,
     expiresAt
   );
@@ -374,6 +378,28 @@ export async function createLink(
     `[meal-share] Link made for meal ${mealId} (${snapshot.meals.length} meals, ${snapshot.foods.length} foods)`
   );
   return { code, expires_at: expiresAt.toISOString() };
+}
+
+/**
+ * The live link's code, or null when it cannot be shown again: a link made
+ * before codes were kept, a key that changed, or a code that no longer
+ * matches its format.
+ */
+async function readStoredCode(
+  stored: EncryptedShareCode
+): Promise<string | null> {
+  try {
+    const code = await decrypt(
+      stored.encryptedText,
+      stored.iv,
+      stored.tag,
+      ENCRYPTION_KEY
+    );
+    return code && mealShareCodeSchema.safeParse(code).success ? code : null;
+  } catch (error) {
+    log('warn', '[meal-share] A stored link code could not be read', error);
+    return null;
+  }
 }
 
 async function requireOwnMeal(userId: string, mealId: string): Promise<void> {
@@ -386,10 +412,12 @@ export async function getStatus(
   mealId: string
 ): Promise<MealShareStatusResponse> {
   await requireOwnMeal(userId, mealId);
-  const expiresAt = await mealShareRepository.getLinkExpiry(userId, mealId);
+  const link = await mealShareRepository.getLiveLink(userId, mealId);
+  if (!link) return { active: false, expires_at: null, code: null };
   return {
-    active: !!expiresAt,
-    expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+    active: true,
+    expires_at: new Date(link.expires_at).toISOString(),
+    code: await readStoredCode(link.code),
   };
 }
 

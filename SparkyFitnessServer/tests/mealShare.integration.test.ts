@@ -315,11 +315,53 @@ describe('meal share links', () => {
     expect(await service.getStatus(owner, ids.topping)).toEqual({
       active: false,
       expires_at: null,
+      code: null,
     });
 
     await expect(
       service.createLink(recipient, ids.topping, 14)
     ).rejects.toMatchObject({ status: 404, code: 'MEAL_NOT_FOUND' });
+  });
+
+  it('shows the owner the live link again, never in clear in the table', async () => {
+    if (!dbAvailable) return;
+    const first = await service.createLink(owner, ids.topping, 14);
+    const stored = (
+      await db.query(
+        'SELECT code_hash, encrypted_code FROM meal_share_links WHERE meal_id = $1',
+        [ids.topping]
+      )
+    ).rows[0];
+    expect(stored.encrypted_code).toBeTruthy();
+    expect(stored.encrypted_code).not.toContain(first.code);
+    expect(stored.code_hash).not.toBe(first.code);
+
+    const status = await service.getStatus(owner, ids.topping);
+    expect(status).toMatchObject({ active: true, code: first.code });
+    // Someone else cannot read it, even knowing the meal.
+    await expect(
+      service.getStatus(recipient, ids.topping)
+    ).rejects.toMatchObject({ status: 404 });
+
+    // A new link replaces the old one, which stops working.
+    const second = await service.createLink(owner, ids.topping, 14);
+    expect((await service.getStatus(owner, ids.topping)).code).toBe(
+      second.code
+    );
+    await expect(service.preview(recipient, first.code)).rejects.toMatchObject({
+      status: 404,
+    });
+
+    // A link made before codes were kept is live but cannot be shown.
+    await db.query(
+      'UPDATE meal_share_links SET encrypted_code = NULL, code_iv = NULL, code_tag = NULL WHERE meal_id = $1',
+      [ids.topping]
+    );
+    expect(await service.getStatus(owner, ids.topping)).toMatchObject({
+      active: true,
+      code: null,
+    });
+    await service.revokeLink(owner, ids.topping);
   });
 
   it('gives the copy its own photos and leaves out other folders', async () => {

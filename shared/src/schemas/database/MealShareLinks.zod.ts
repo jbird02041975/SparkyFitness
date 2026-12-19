@@ -108,6 +108,10 @@ export const mealShareLinksSchema = z.object({
   meal_id: z.string(),
   user_id: z.string(),
   code_hash: z.string(),
+  /** The code, AES-256-GCM with the server's API encryption key; null before codes were kept. */
+  encrypted_code: z.string().nullable(),
+  code_iv: z.string().nullable(),
+  code_tag: z.string().nullable(),
   snapshot: mealShareSnapshotSchema,
   expires_at: z.coerce.date(),
   created_at: z.coerce.date(),

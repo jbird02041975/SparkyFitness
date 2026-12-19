@@ -31,9 +31,9 @@ interface ShareMealCopyDialogProps {
 }
 
 /**
- * Makes a link that gives someone else their own copy of a meal. The server
- * keeps only a hash of the code, so the link is shown once, right after it is
- * made; making a new one replaces it.
+ * Makes a link that gives someone else their own copy of a meal, and shows the
+ * live link again for copying (the server keeps the code encrypted). A meal has
+ * one live link: making a new one stops the old one.
  */
 const ShareMealCopyDialog = ({
   meal,
@@ -47,8 +47,10 @@ const ShareMealCopyDialog = ({
   const [made, setMade] = useState<MealShareLinkResponse | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const busy = create.isPending || revoke.isPending;
-  const link = made ? sharedMealLink(window.location.origin, made.code) : null;
-  const active = status.data?.active ?? false;
+  const active = !!made || (status.data?.active ?? false);
+  const code = made?.code ?? (status.data?.active ? status.data.code : null);
+  const expiresAt = made?.expires_at ?? status.data?.expires_at ?? null;
+  const link = code ? sharedMealLink(window.location.origin, code) : null;
 
   const close = (open: boolean) => {
     if (!open) {
@@ -107,20 +109,22 @@ const ShareMealCopyDialog = ({
         </DialogHeader>
         <div className="space-y-3" data-testid="meal-share-panel">
           <p className="text-sm text-muted-foreground">
-            {active && status.data?.expires_at
+            {active && expiresAt
               ? t('mealShare.active', 'A link works until {{when}}.', {
-                  when: formatDate(status.data.expires_at),
+                  when: formatDate(expiresAt),
                 })
               : t('mealShare.none', 'No link is active.')}
           </p>
+          {active && !link && !status.isLoading && (
+            <p className="text-sm" data-testid="meal-share-hidden">
+              {t(
+                'mealShare.notShown',
+                'This link was made before links could be shown again. Make a new link to get one you can copy.'
+              )}
+            </p>
+          )}
           {link && (
             <div className="space-y-2 rounded-md border p-3">
-              <p className="text-sm">
-                {t(
-                  'mealShare.shownOnce',
-                  'Send this link now; it is shown only once.'
-                )}
-              </p>
               <div className="flex gap-2">
                 <Input
                   readOnly
@@ -137,6 +141,14 @@ const ShareMealCopyDialog = ({
                 </Button>
               </div>
             </div>
+          )}
+          {active && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'mealShare.replaces',
+                'Making a new link stops this one, so anyone who has not used it yet needs the new link.'
+              )}
+            </p>
           )}
           {failure && (
             <p className="text-sm text-destructive" role="alert">

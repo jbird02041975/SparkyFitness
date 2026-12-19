@@ -29,17 +29,21 @@ export const createMealShareBodySchema = z.object({
 });
 export type CreateMealShareBody = z.input<typeof createMealShareBodySchema>;
 
-/** The new link. The code is shown once; the server keeps only its hash. */
+/** The new link. The server keeps the code encrypted, so its owner can copy it again. */
 export const mealShareLinkResponseSchema = z.object({
   code: mealShareCodeSchema,
   expires_at: z.string(),
 });
 export type MealShareLinkResponse = z.infer<typeof mealShareLinkResponseSchema>;
 
-/** Whether the meal has a live link (the code itself is never shown again). */
+/**
+ * Whether the meal has a live link, and its code for the owner to copy again.
+ * `code` is null for a link made before codes were kept.
+ */
 export const mealShareStatusResponseSchema = z.object({
   active: z.boolean(),
   expires_at: z.string().nullable(),
+  code: mealShareCodeSchema.nullable(),
 });
 export type MealShareStatusResponse = z.infer<
   typeof mealShareStatusResponseSchema
