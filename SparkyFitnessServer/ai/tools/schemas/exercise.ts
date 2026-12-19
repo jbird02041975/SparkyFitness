@@ -109,6 +109,23 @@ const searchExercisesSchema = z
   })
   .strict();
 
+const searchFreeExerciseDbSchema = searchExercisesSchema.extend({
+  action: z.literal('search_free_exercise_db'),
+});
+
+const importFreeExerciseDbSchema = z
+  .object({
+    action: z.literal('import_free_exercise_db'),
+    free_exercise_db_id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .describe('The ID search_free_exercise_db returned'),
+  })
+  .strict();
+
 const createExerciseSchema = z
   .object({
     action: z.literal('create_exercise'),
@@ -851,6 +868,8 @@ const getWorkoutCoachingSchema = z
 
 export const manageExerciseSchema = z.discriminatedUnion('action', [
   searchExercisesSchema,
+  searchFreeExerciseDbSchema,
+  importFreeExerciseDbSchema,
   createExerciseSchema,
   logExerciseSchema,
   listExerciseDiarySchema,
@@ -883,6 +902,8 @@ export const manageExerciseInput = z.object({
   action: z
     .enum([
       'search_exercises',
+      'search_free_exercise_db',
+      'import_free_exercise_db',
       'create_exercise',
       'log_exercise',
       'list_exercise_diary',
@@ -994,7 +1015,17 @@ export const manageExerciseInput = z.object({
     .min(1)
     .max(200)
     .optional()
-    .describe('Search term — required for search_exercises'),
+    .describe(
+      'Search term — required for search_exercises and search_free_exercise_db'
+    ),
+  free_exercise_db_id: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Free Exercise DB ID from search_free_exercise_db — required for import_free_exercise_db'
+    ),
   muscleGroup: z
     .string()
     .optional()

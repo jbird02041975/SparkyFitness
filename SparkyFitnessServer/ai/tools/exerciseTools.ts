@@ -31,6 +31,7 @@ import {
 } from '../../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../../services/adaptiveWorkoutService.js';
 import exerciseDb from '../../models/exercise.js';
+import externalProviderRepository from '../../models/externalProviderRepository.js';
 import exerciseEntryDb from '../../models/exerciseEntry.js';
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
 import { ERRORS, formatZodError, toolError } from './errors.js';
@@ -91,6 +92,8 @@ const PER_ACTION_DISCARD_KEYS: Record<string, Set<string>> = {
 
 const VALID_ACTIONS = [
   'search_exercises',
+  'search_free_exercise_db',
+  'import_free_exercise_db',
   'create_exercise',
   'duplicate_exercise',
   'log_exercise',
@@ -1428,7 +1431,9 @@ export function buildExerciseTools(userId: string, tz: string) {
       description: `Fitness tracking: search exercises, log workouts with sets, manage workout presets and interval/WOD formats.
 
 Actions:
-- search_exercises(searchTerm, muscleGroup?, equipment?, limit?, offset?)
+- search_exercises(searchTerm, muscleGroup?, equipment?, limit?, offset?) — the user's own library only
+- search_free_exercise_db(searchTerm, muscleGroup?, equipment?, limit?, offset?) — searches the Free Exercise DB catalog (about 800 exercises with pictures, muscles and instructions; read-only) and returns each hit's ID. Use English names ("squat", "bench press").
+- import_free_exercise_db(free_exercise_db_id) — imports that catalog exercise into the user's library with its muscles, equipment, instructions and pictures, and returns its exercise ID to log or put in presets; re-importing returns the existing copy. Prefer this over create_exercise when the catalog has the exercise.
 - create_exercise(name, category?, calories_per_hour?, description?, modality?:weight_reps|reps_only|bodyweight_reps|weight_duration|weight_distance|duration|duration_distance, health_activity_type?)
 - duplicate_exercise(exercise_id?|exercise_name?, name?) — copies any visible exercise (own, System or public) into a new private custom exercise, e.g. to make a variation; name defaults to "<original> (copy)"
 - log_exercise(entry_date, exercise_id?|exercise_name?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?:JSON string or array of [{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]) — distance/avg_heart_rate/steps are for cardio; rpe is effort 0-10, rir is reps in reserve (0 = failure). Returns the new entry_id
@@ -1464,6 +1469,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           tz,
           VALID_ACTIONS,
           (args) => {
+            if (args.free_exercise_db_id) {
+              return 'import_free_exercise_db';
+            }
             if (args.searchTerm) {
               return 'search_exercises';
             }
@@ -1615,6 +1623,87 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
         const args: ManageExerciseInput = parsed.data;
         try {
           switch (args.action) {
+            case 'search_free_exercise_db': {
+              // The provider row is per user, so look it up instead of
+              // pinning an id.
+              const providers =
+                await externalProviderRepository.getActiveProvidersByTypes(
+                  userId,
+                  ['free-exercise-db']
+                );
+              const provider = providers[0];
+              if (!provider) {
+                return ERRORS.VALIDATION(
+                  'No active "free-exercise-db" provider for this user. It can be added in Settings → External providers.'
+                );
+              }
+              const { limit, offset } = normalizePagination(
+                args.limit,
+                args.offset
+              );
+              const page = Math.floor(offset / limit) + 1;
+              const skip = offset - (page - 1) * limit;
+              type CatalogHit = {
+                id: string;
+                name: string;
+                category?: string | null;
+                level?: string | null;
+                equipment?: string[] | null;
+                primary_muscles?: string[] | null;
+              };
+              const readPage = async (pageNumber: number) =>
+                exerciseService.searchExternalExercises(
+                  userId,
+                  args.searchTerm,
+                  provider.id,
+                  'free-exercise-db',
+                  args.equipment ? splitCommaList(args.equipment) : [],
+                  args.muscleGroup ? [args.muscleGroup] : [],
+                  'en',
+                  pageNumber,
+                  limit
+                ) as Promise<{
+                  items: CatalogHit[];
+                  pagination: { totalCount: number };
+                }>;
+              const first = await readPage(page);
+              let totalCount = first.pagination.totalCount;
+              let items = skip > 0 ? first.items.slice(skip) : first.items;
+              if (
+                skip > 0 &&
+                items.length < limit &&
+                offset + items.length < totalCount
+              ) {
+                const next = await readPage(page + 1);
+                items = items.concat(next.items).slice(0, limit);
+                totalCount = next.pagination.totalCount;
+              }
+              const hasMore = offset + items.length < totalCount;
+              return formatList(
+                items,
+                `Free Exercise DB: "${args.searchTerm}"`,
+                (e: CatalogHit) =>
+                  `**${e.name}** (${e.category || 'Uncategorized'})\n  Muscles: ${e.primary_muscles?.join(', ') || 'N/A'} | Equipment: ${e.equipment?.join(', ') || 'None'} | Level: ${e.level || 'N/A'}\n  ID (for import_free_exercise_db): ${e.id}`,
+                {
+                  total_count: totalCount,
+                  has_more: hasMore,
+                  next_offset: hasMore ? offset + items.length : null,
+                }
+              );
+            }
+
+            case 'import_free_exercise_db': {
+              // Idempotent: re-importing returns the existing copy.
+              const exercise =
+                await exerciseService.addFreeExerciseDBExerciseToUserExercises(
+                  userId,
+                  args.free_exercise_db_id
+                );
+              return formatConfirmation(
+                `Exercise "${exercise.name}" imported from Free Exercise DB with its muscles, equipment, instructions and pictures (exercise ID: ${exercise.id}).`
+              );
+            }
+
             case 'search_exercises': {
               const { limit, offset } = normalizePagination(
                 args.limit,

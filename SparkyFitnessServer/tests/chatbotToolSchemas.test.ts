@@ -229,6 +229,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'exercises',
         'name',
         'searchTerm',
+        'free_exercise_db_id',
         'muscleGroup',
         'equipment',
         'alternative_mode',
@@ -268,6 +269,8 @@ describe('published (flat) chatbot tool schemas', () => {
       ],
       actions: [
         'search_exercises',
+        'search_free_exercise_db',
+        'import_free_exercise_db',
         'create_exercise',
         'log_exercise',
         'list_exercise_diary',
