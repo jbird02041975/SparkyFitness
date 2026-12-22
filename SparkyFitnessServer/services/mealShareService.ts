@@ -441,6 +441,7 @@ async function openLink(
     OPEN_WINDOW_MS
   );
   const link = await mealShareRepository.findLiveLinkByHash(
+    userId,
     hashShareCode(code.trim())
   );
   if (!link) throw linkInvalid();
@@ -519,7 +520,9 @@ export async function preview(
     // Only this server's own uploads: never a URL the sender chose.
     image: root.images.find(isSharedMealUpload) ?? null,
     items,
-    foods_to_copy: snapshot.foods.filter((f) => !f.public_food_id).length,
+    // The same check redeem makes: a public food made private, or a serving
+    // since removed, is copied instead of linked.
+    foods_to_copy: await mealShareRepository.countFoodsToCopy(userId, snapshot),
     linked_meals: snapshot.meals.length - 1,
     expires_at: expiresAt.toISOString(),
   };
