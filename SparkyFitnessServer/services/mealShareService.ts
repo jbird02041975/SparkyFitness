@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  MEAL_SHARE_MAX_ITEMS_PER_MEAL,
+  MEAL_SHARE_MAX_SERVINGS_PER_FOOD,
   mealShareCodeSchema,
   mealShareSnapshotSchema,
   type MealShareLinkResponse,
@@ -254,6 +256,13 @@ export async function buildSnapshot(
         `A shared meal can use at most ${MAX_SHARED_MEALS} meals`
       );
     }
+    if ((meal.foods?.length ?? 0) > MEAL_SHARE_MAX_ITEMS_PER_MEAL) {
+      throw new MealShareError(
+        422,
+        'MEAL_SHARE_TOO_LARGE',
+        `A shared meal can hold at most ${MEAL_SHARE_MAX_ITEMS_PER_MEAL} ingredients`
+      );
+    }
     visiting.add(meal.id);
     const items: MealShareSnapshotItem[] = [];
     for (const row of meal.foods ?? []) {
@@ -344,6 +353,13 @@ export async function buildSnapshot(
         meal.items = meal.items.filter((i) => i.food_ref !== fRef);
       }
       continue;
+    }
+    if (row.variants.length > MEAL_SHARE_MAX_SERVINGS_PER_FOOD) {
+      throw new MealShareError(
+        422,
+        'MEAL_SHARE_TOO_LARGE',
+        `A shared food can have at most ${MEAL_SHARE_MAX_SERVINGS_PER_FOOD} servings`
+      );
     }
     // The owner's own foods are copied and public ones linked; a food the
     // owner reads through family access is not theirs to give.
