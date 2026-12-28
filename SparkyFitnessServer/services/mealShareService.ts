@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  MEAL_SHARE_MAX_DAYS,
   MEAL_SHARE_MAX_ITEMS_PER_MEAL,
   MEAL_SHARE_MAX_SERVINGS_PER_FOOD,
   mealShareCodeSchema,
@@ -41,6 +42,13 @@ export class MealShareError extends Error {
     this.code = code;
   }
 }
+
+const incomplete = () =>
+  new MealShareError(
+    422,
+    'MEAL_SHARE_INCOMPLETE',
+    'This meal uses a food or meal that can no longer be read, so it cannot be shared. Replace or remove that ingredient first.'
+  );
 
 const notYours = () =>
   new MealShareError(
@@ -271,23 +279,29 @@ export async function buildSnapshot(
       const quantity = num(row.quantity) ?? 0;
       const unit = String(row.unit ?? '');
       if (row.item_type === 'meal') {
-        let mealRefValue: string | null = null;
         const childId = text(row.child_meal_id);
-        if (childId && !visiting.has(childId) && depth < MAX_DEPTH) {
-          const child = (await mealRepository.getMealById(
-            childId,
-            userId,
-            undefined,
-            { snapshotOnly: true }
-          )) as MealRow | undefined;
-          // Only the owner's meals and public ones are handed on: a meal the
-          // owner can read through family access is not theirs to give.
-          if (child && child.user_id !== userId && !child.is_public) {
-            throw notYours();
-          }
-          // A linked meal the owner can no longer read stays a static row.
-          if (child) mealRefValue = await visit(child, depth + 1);
+        // A linked meal that was deleted leaves a row pointing nowhere, which
+        // cannot be written into another library: refuse it here, not at the
+        // recipient's end.
+        if (!childId) throw incomplete();
+        if (visiting.has(childId) || depth >= MAX_DEPTH) {
+          throw new MealShareError(
+            422,
+            'MEAL_SHARE_TOO_LARGE',
+            'This meal nests other meals too deeply to share'
+          );
         }
+        const child = (await mealRepository.getMealById(
+          childId,
+          userId,
+          undefined,
+          { snapshotOnly: true }
+        )) as MealRow | undefined;
+        if (!child) throw incomplete();
+        // Only the owner's meals and public ones are handed on: a meal the
+        // owner can read through family access is not theirs to give.
+        if (child.user_id !== userId && !child.is_public) throw notYours();
+        const mealRefValue = await visit(child, depth + 1);
         items.push({
           kind: 'meal',
           food_ref: null,
@@ -348,11 +362,9 @@ export async function buildSnapshot(
   for (const [id, fRef] of foodRefs) {
     const row = byId.get(id);
     if (!row || row.variants.length === 0) {
-      // Cannot be read any more: drop its rows rather than hand over a dangling id.
-      for (const meal of meals) {
-        meal.items = meal.items.filter((i) => i.food_ref !== fRef);
-      }
-      continue;
+      // Cannot be read any more. Leaving it out would hand over a meal with
+      // an ingredient missing and totals that no longer add up.
+      throw incomplete();
     }
     if (row.variants.length > MEAL_SHARE_MAX_SERVINGS_PER_FOOD) {
       throw new MealShareError(
@@ -646,6 +658,10 @@ export async function redeem(
   }
   if (!created) throw linkInvalid();
   const { snapshot } = created;
+  if (created.already) {
+    log('info', `[meal-share] Link already used: meal ${created.id} returned`);
+    return { meal_id: created.id, name: created.name, already_added: true };
+  }
   // Photos are copied after the copy is saved: files are not part of the
   // transaction, and a photo that fails leaves the meal without it.
   for (const meal of created.meals) {
@@ -672,7 +688,7 @@ export async function redeem(
     'info',
     `[meal-share] Copy added as meal ${created.id} (${snapshot.meals.length} meals, ${snapshot.foods.length} foods)`
   );
-  return { meal_id: created.id, name: created.name };
+  return { meal_id: created.id, name: created.name, already_added: false };
 }
 
 export default {
@@ -683,3 +699,14 @@ export default {
   preview,
   redeem,
 };
+
+/** Daily housekeeping: expired links and copy records no link can match. */
+export async function cleanupExpired(): Promise<void> {
+  const removed = await mealShareRepository.deleteExpired(MEAL_SHARE_MAX_DAYS);
+  if (removed.links > 0 || removed.redemptions > 0) {
+    log(
+      'info',
+      `[meal-share] Removed ${removed.links} expired link(s) and ${removed.redemptions} old copy record(s)`
+    );
+  }
+}

@@ -223,6 +223,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     plate_inventories: 'owner',
     action_tags: 'owner',
     meal_share_links: 'owner',
+    meal_share_redemptions: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',

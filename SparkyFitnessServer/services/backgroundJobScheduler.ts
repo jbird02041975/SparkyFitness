@@ -14,6 +14,7 @@ import {
   nightlyCatchUp,
   processScoreQueue,
 } from './challengeService.js';
+import { cleanupExpired as cleanupExpiredMealShares } from './mealShareService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
@@ -35,6 +36,13 @@ const scheduleSessionCleanup = async () => {
       }
     } catch (error) {
       log('error', '[CRON] Passkey ticket cleanup failed:', error);
+    }
+  });
+  scheduleJob('meal-share-cleanup', '50 3 * * *', async () => {
+    try {
+      await cleanupExpiredMealShares();
+    } catch (error) {
+      log('error', '[CRON] Meal share cleanup failed:', error);
     }
   });
 };

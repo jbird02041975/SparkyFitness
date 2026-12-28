@@ -59,6 +59,7 @@ BEGIN
     'plate_inventories',
     'action_tags',
     'meal_share_links',
+    'meal_share_redemptions',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -786,6 +787,8 @@ SELECT create_owner_policy('action_tags');
 -- reads the one row whose code hash matches and copies its snapshot into the
 -- opener's own library under their own context.
 SELECT create_owner_policy('meal_share_links');
+-- Which copy a person got from a link: their own rows only.
+SELECT create_owner_policy('meal_share_redemptions');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (
